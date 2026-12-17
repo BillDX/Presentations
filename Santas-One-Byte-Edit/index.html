@@ -967,12 +967,12 @@ const S=[...document.querySelectorAll('.stage')];let i=0;
 function fit(){const k=Math.min(innerWidth/1920,innerHeight/1080);S.forEach(s=>s.style.transform=`translate(-50%,-50%) scale(${k})`);
  S.forEach(s=>{s.style.transform=`scale(${k})`;s.style.left=(innerWidth-1920*k)/2+'px';s.style.top=(innerHeight-1080*k)/2+'px'});}
 function go(n){i=Math.max(0,Math.min(S.length-1,n));S.forEach((s,j)=>s.classList.toggle('on',j===i));
- document.getElementById('n').textContent=(i+1)+' / '+S.length+'  ·  ← → to move, N notes, F full screen';history.replaceState(null,'','#'+(i+1));}
+ document.getElementById('n').textContent=(i+1)+' / '+S.length+'  ·  ← → to move, N notes, F full screen';try{history.replaceState(null,'','#'+(i+1));}catch(e){}}
 addEventListener('keydown',e=>{if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){go(i+1);e.preventDefault()}
  else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){go(i-1);e.preventDefault()}
  else if(e.key==='Home')go(0);else if(e.key==='End')go(S.length-1);
  else if(e.key==='n'||e.key==='N')document.body.classList.toggle('notes');
  else if(e.key==='f'||e.key==='F')(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen());});
 addEventListener('click',e=>{if(e.target.closest('a'))return;go(e.clientX<innerWidth/3?i-1:i+1)});
-addEventListener('resize',fit);fit();go((parseInt(location.hash.slice(1))||1)-1);
+addEventListener('resize',fit);fit();var h0=1;try{h0=parseInt(location.hash.slice(1))||1;}catch(e){}go(h0-1);
 </script></body></html>
