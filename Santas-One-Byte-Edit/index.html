@@ -291,21 +291,21 @@ If people remember one row, make it the logit row: the model doesn't decide, it 
 </div><div class="stage"><section id="microt" class="board">
 
 <p class="eyebrow">Step 1 · Read</p>
-<h2>We Fine-Tuned a 9,808-weight model TO learn naughty or nice from one verb.</h2>
-<p class="lede" style="margin:-6px 0 22px;font-style:italic">Good is not something you are. Good is something you do.</p>
+<h2 style="font-size:66px">We Fine-Tuned a 9,808-weight model TO learn naughty or nice from one verb.</h2>
+<p class="lede" style="margin:-4px 0 18px;font-style:italic;font-size:36px">Good is not something you are. Good is something you do.</p>
 <div class="row" style="gap:40px;align-items:stretch">
 <div class="col" style="flex:1">
-<p class="code">Rudolph <b>teased</b> the lonely elf.<br>→ A (Naughty)<br><br>Rudolph <b>helped</b> the lonely elf.<br>→ B (Nice)</p>
-<p class="body">We fine-tuned MicroT-test1-10K-TinyStories, a tiny pretrained byte transformer, on 1,536 one-line Christmas stories. Each story has a twin that differs by one verb.</p>
+<p class="code" style="font-size:24px;padding:20px 30px">Rudolph <b>teased</b> the lonely elf.<br>→ A (Naughty)<br><br>Rudolph <b>helped</b> the lonely elf.<br>→ B (Nice)</p>
+<p class="body" style="font-size:24px;line-height:1.4">We fine-tuned MicroT-test1-10K-TinyStories, a tiny pretrained byte transformer, on 1,536 one-line Christmas stories. Each story has a twin that differs by one verb.</p>
 </div>
-<table class="t" style="min-width:0;width:946px;flex:0 0 auto;box-sizing:border-box">
+<table class="t" style="min-width:0;width:946px;flex:0 0 auto;box-sizing:border-box;font-size:26px">
 <tr><th style="width:53%">Test stories</th><th style="width:20%">Correct</th><th style="width:27%">Both cases correct</th></tr>
 <tr><td>Training</td><td>100%</td><td>768 / 768</td></tr>
 <tr class="win"><td>New names and places, familiar verbs</td><td>94.8%</td><td>86 / 96</td></tr>
 <tr><td>Same stories, verbs it never saw</td><td>51.6%</td><td>8 / 96</td></tr>
 </table>
 </div>
-<p class="lede" data-fit="shrink" style="width:1778px;min-height:96px;font-family:'Passion One', Impact, sans-serif;font-size:78px;font-weight:700;font-style:normal;line-height:1.02;letter-spacing:1px;text-transform:uppercase;transform:translate(-28px, 24px);box-sizing:border-box;flex:0 0 auto"><b>Naughty/Nice identification:</b> 50% before fine-tuning, 94.8% after, on stories it had never seen.&nbsp; &nbsp;&nbsp;Limit: only for verbs it trained on.</p>
+<p class="lede" data-fit="shrink" style="width:1700px;font-family:'Passion One', Impact, sans-serif;font-size:46px;margin-top:22px;font-weight:700;font-style:normal;line-height:1.02;letter-spacing:1px;text-transform:uppercase;box-sizing:border-box;flex:0 0 auto"><b>Naughty/Nice identification:</b> 50% before fine-tuning, 94.8% after, on stories it had never seen.&nbsp; &nbsp;&nbsp;Limit: only for verbs it trained on.</p>
 <aside>MicroT is the smallest real model we used: MicroT-test1-10K-TinyStories by llaa33219 (Apache 2.0), a two-layer byte transformer with 9,808 parameters. We fine-tuned every weight on 1,536 synthetic Christmas stories. After each story and a newline, the next byte is A for Naughty or B for Nice. Before fine-tuning it scored 50% on both tests.
 
 Every story has a partner with the same actor, scene and object, where one verb flips the answer. Scoring pairs is stricter than scoring stories: always answering one label gets 50% of stories and zero pairs.
