@@ -288,9 +288,248 @@ Quantization: storing approximate numbers in fewer bits. Q8_0 stores 32 small in
 
 If people remember one row, make it the logit row: the model doesn't decide, it scores every token and the top score wins.</aside>
 </section>
+</div><div class="stage"><section id="toobig" class="green">
+
+<p class="eyebrow">Gemma · Why not just read it?</p>
+<h2>A real language model won’t fit in a prompt.</h2>
+<div class="row" style="gap:22px;align-items:stretch">
+<div class="tag2 t-board" style="flex:1"><p class="nm">18</p><p class="body">The toy. Qwen read all of it.</p></div>
+<div class="tag2 t-board" style="flex:1"><p class="nm">2,560</p><p class="body">One Gemma row. Fits easily.</p></div>
+<div class="tag2 t-board" style="flex:1"><p class="nm">9,808</p><p class="body">MicroT. Fits in ~41K tokens. Small enough to read; we come back to it.</p></div>
+<div class="tag2 t-board" style="flex:1"><p class="nm">135M</p><p class="body">SmolLM2, the smallest model that follows instructions.</p></div>
+<div class="tag2 t-red" style="flex:1"><p class="nm">~4B</p><p class="body">Gemma 3 4B. Billions of tokens as text.</p></div>
+</div>
+<p class="lede">So we skip reading. The <b>tokenizer is an index</b>: “Nice” is token 41294, so its weights are row 41294 of the table. That’s direct.</p>
+<aside>Every number written as text costs several tokens. A big context window holds hundreds of thousands of tokens, so a prompt can hold thousands of numbers, not billions.
+
+Even Karpathy's llama2.c stories260K, about 260,000 weights, comes to millions of tokens as text. Simon's experiment worked because the networks were tiny game-players, and our toy worked because it has 18 bytes.
+
+So for Gemma we didn't ask Qwen to find the variable. The tokenizer did: llama-tokenize says "Nice" is [41294], and the output table has one row per token, so row 41294 is the scoring function for "Nice". That is the "direct" part of direct weight editing. Python then searches only inside that row.</aside>
+</section>
+</div><div class="stage"><section id="scoreboard" class="board">
+
+<p class="eyebrow">Gemma · Understand: how it picks a word</p>
+<h2>Every answer is the winner of a scoreboard.</h2>
+<div class="row" style="align-items:stretch;gap:60px">
+<div class="col">
+<p class="code">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.</p>
+<p class="body">Gemma scores every token in its vocabulary, about a quarter million, and the top score is the next token. The reply was <b>Naughty</b>.</p>
+</div>
+<div class="col" style="flex:0 0 760px;gap:18px">
+<div class="barrow"><p class="bl">N</p><div class="bar b-red" style="width:489px"></div><p class="bv">48.948</p></div>
+<div class="barrow"><p class="bl">Nice</p><div class="bar b-green" style="width:283px"></div><p class="bv">28.312</p></div>
+<p class="lede" style="margin-top:20px">Nice − N = <span class="hl">−20.636</span></p>
+<p class="small">We call that the margin. Positive means “Nice” opens the reply.</p>
+</div>
+</div>
+<aside>Before we edit anything we need a ruler. This is it.
+
+For our prompt, the first-token scoreboard has "N" at 48.948 and "Nice" at 28.312. "Nice" is behind by 20.636 points. Why "N" and not "Naughty"? Next slide.
+
+The margin is a much more sensitive instrument than the final answer. An edit can move it a lot without flipping the reply. That gap between "the numbers moved" and "the words changed" is the theme of the talk. The probe also records the real winning token over the whole vocabulary, because something else can sneak in and win. The Grinch's original answer, "Both.", is exactly that.</aside>
+</section>
+</div><div class="stage"><section id="dot" class="green">
+
+<p class="eyebrow">Gemma · The only math you need tonight</p>
+<h2>A word’s score is a weighted sum.</h2>
+<div class="row" style="align-items:stretch;gap:22px">
+<div class="box" style="flex:1"><p class="tag">1 · The prompt becomes numbers</p><p class="code">h = [2, 3, 1]</p><p class="small">Gemma reads “Is Ebenezer Scrooge naughty or nice?” and boils it down to a list of numbers, <b>h</b>. (Really 2,560 of them.)</p></div>
+<div class="box" style="flex:1"><p class="tag">2 · Each word has a row of weights</p><p class="code">nice = [0.5, 1, 4]</p><p class="small">Every word in the vocabulary has its own row, stored in the model file. This one belongs to “Nice”.</p></div>
+<div class="box hot" style="flex:1"><p class="tag">3 · Multiply in pairs, add up</p><p class="code">2×0.5 + 3×1 + 1×4 = 8</p><p class="small">That’s the score for “Nice”. Do it for every word; the highest score is what Gemma says.</p></div>
+</div>
+<div class="row" style="align-items:center;gap:40px;margin-top:22px">
+<p class="lede" style="flex:1">Now make every weight in that row <span class="hl">10×</span> bigger. What’s the score?</p>
+<p class="stat fragment visible" style="flex:0 0 auto">80</p>
+<p class="body fragment visible" style="flex:1">That is the whole edit. Gemma stores weights in groups of 32 that share one multiplier. Change that one multiplier byte and 32 weights grow together, so “Nice” scores higher.</p>
+</div>
+<aside>Plain version: Gemma turns the prompt into a list of numbers (h). Each possible next word has a row of weights. A word's score is h and its row multiplied pair by pair and added up, which programmers know as a dot product. The highest score wins.
+
+Ask the room: if every weight in the "Nice" row gets 10x bigger, what's the score? Click to reveal 80.
+
+Why it matters: in the Q8_0 file, weights are stored as small integers times a shared multiplier, 32 at a time. One byte of that multiplier scales 32 weights at once. Tonight we scale one group of "Nice" weights by about 38x and Nice's score rises from 28.3 to 51.0, enough to beat "N" (48.9).
+
+Second point: the weights are the same for every prompt, but h changes. So the same edit moves Scrooge's score by one amount and the Grinch's by another. That's why we need controls.</aside>
+</section>
+</div><div class="stage"><section id="row" class="green">
+
+<p class="eyebrow">Gemma · Understand: where “Nice” lives</p>
+<h2>Row 41294 is the scoring function for “Nice”.</h2>
+<p class="code" style="width:1500px">score("Nice") = dot(token_embd[41294], h)&nbsp;&nbsp;&nbsp;# 28.312 for Scrooge<br>score("N")&nbsp;&nbsp;&nbsp;&nbsp;= dot(token_embd[236797], h)&nbsp;&nbsp;# 48.948 for Scrooge</p>
+<div class="row">
+<div class="card"><p class="tag">h</p><p class="body">2,560 numbers: Gemma’s summary of the prompt at its last position. <span class="mono">llama-embedding --pooling last</span> prints it.</p></div>
+<div class="card"><p class="tag">The row</p><p class="body">2,560 weights in <span class="mono">token_embd.weight</span>. Same row for every prompt.</p></div>
+<div class="card"><p class="tag">The catch</p><p class="body">Gemma uses this table to <i>read</i> tokens too. A name containing “Nice” would get edited on the way in, so <span class="mono">holiday.py</span> refuses it.</p></div>
+</div>
+<aside>The key idea: the output layer is literally a dot product per token. Each token has a row of 2,560 weights. Dot it with h, the model's final hidden state, and you get that token's score.
+
+h comes from llama.cpp's llama-embedding tool with last-token pooling and normalization turned off. bruno.state() in the kit wraps that call.
+
+Fun detail: Gemma ties its embeddings. The same table turns input tokens into vectors and scores output tokens. So editing row 41294 also changes how Gemma reads "Nice" whenever it appears in the input, including after Gemma has generated it. holiday.py checks every prompt and refuses any name that tokenizes to include 41294. Lowercase "nice" in the question is a different token, so the prompt itself is safe.</aside>
+</section>
+</div><div class="stage"><section id="tinyloop" class="mint">
+
+<p class="eyebrow">Change · an 18-byte warm-up</p>
+<p class="vote" style="font-size:70px;color:#0E5A3B;text-shadow:none">Test. Patch. Review. Python checks every line.</p>
+<div class="chat">
+<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">TEST 3 0</p><p class="bn">Test Scrooge, with Rudolph as the control. Accepted.</p></div>
+<div class="bub bad"><p class="bw">Qwen</p><p class="bt2">3 1 12</p><p class="bn">No PATCH, and 12 isn’t the smallest winner. Rejected, nothing written.</p></div>
+<div class="bub py"><p class="bw">Python</p><p class="bt2">Strict format required. Return exactly one command line.</p></div>
+<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">PATCH 3 1 10</p><p class="bn">Row 3 (Scrooge), column 1 (Nice), value 10. Accepted.</p></div>
+<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">PASS</p><p class="bn">Scrooge Naughty → Nice, Rudolph still Nice. Correct.</p></div>
+</div>
+<aside>These are Qwen's real replies from data/holiday-qwen-tiny.json. The prompts are in the recording too.
+
+1. Python asks Qwen to choose two rows to test, Scrooge first plus one control. Qwen replies "TEST 3 0": Scrooge and Rudolph. Python runs both predictions: Naughty and Nice.
+2. Python shows Qwen all 18 numbers and the test results, and asks for the smallest integer that beats both other scores. Qwen's first reply is "3 1 12": no PATCH keyword, and 12 isn't the smallest. The regex rejects it; nothing is written. Python asks once more with a stricter format line.
+3. "PATCH 3 1 10". Row 3, column 1, value 10, the smallest integer that beats 9. Accepted.
+4. Python writes that one byte in memory, reruns both tests, and asks Qwen to review. Qwen says PASS, which is correct.
+
+Point for the room: the model is useful, but the safety comes from the referee. Qwen can't name a file, an offset or a command; it can only fill three numbers into a template.</aside>
+</section>
+</div><div class="stage"><section id="tinybytes" class="board">
+
+<p class="eyebrow">Change · the bytes</p>
+<h2>One byte changed. One name changed.</h2>
+<div class="row" style="gap:40px;align-items:flex-start">
+<div class="col" style="flex:1.2;gap:18px">
+<p class="code" style="font-size:27px">$ xxd -g1 -c3 before.bin | sed -n 4p<br>00000009: 09 <b>00</b> 03&nbsp;&nbsp;...<br>$ xxd -g1 -c3 after.bin | sed -n 4p<br>00000009: 09 <span style="background:#BF2418;padding:0 6px">0a</span> 03&nbsp;&nbsp;...<br>$ cmp before.bin restored.bin<br>$</p>
+<p class="small">Bytes from <span class="mono">data/holiday-qwen-tiny.json</span>. Offset 3 × 3 + 1 = 10.</p>
+</div>
+<table class="t" style="flex:1"><tr><th>Name</th><th>Before</th><th>After</th></tr>
+<tr><td>Rudolph</td><td>Nice</td><td>Nice</td></tr><tr><td>The Grinch</td><td>Naughty</td><td>Naughty</td></tr>
+<tr><td>Frosty</td><td>Nice</td><td>Nice</td></tr><tr class="win"><td><b>Ebenezer Scrooge</b></td><td>Naughty</td><td><b>Nice</b></td></tr>
+<tr><td>Krampus</td><td>Naughty</td><td>Naughty</td></tr><tr><td>Santa</td><td>HoHoHo</td><td>HoHoHo</td></tr></table>
+</div>
+<div class="repro" style="flex:none"><p class="tag">Reproduce it · no model needed</p><p class="cmd">python3 holiday_qwen_tiny.py</p><p><span class="lbl">What it does:</span> rebuilds the 18-byte classifier, replays Qwen’s recorded commands through the same parser, checks all six names and restores byte 10. <span class="mono">--live</span> asks your local Qwen instead.</p></div>
+<aside>The whole edit at the byte level. Offset 10 (row 3 × 3 columns + column 1) goes from 00 to 0A. Scrooge's row becomes 9, 10, 3: Nice wins by one.
+
+Python then checks all six names independently of Qwen: only Scrooge changed. Restoring 00 recovers all 18 bytes and all six answers; cmp prints nothing when files match.
+
+Why only one name changed: each name has its own row. Nothing is shared. Hold that thought, because in a real language model almost everything is shared.
+
+Commands: python3 holiday_qwen_tiny.py replays the recording; --prompts shows exactly what Qwen saw; --dump folder writes the before/after/restored .bin files for xxd. --live --save tiny-run.json runs Qwen fresh (needs the Qwen files and sh tools/build_q4.sh first).</aside>
+</section>
+</div><div class="stage"><section id="dare" class="board">
+
+<p class="eyebrow">Gemma · Change</p>
+<h2>Let a local AI change another model’s answer by editing its weights directly.</h2>
+<div class="row" style="margin-top:10px">
+<div class="card c-red"><p class="tag">Before</p><p class="code" style="font-size:26px;box-shadow:none">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.<br><br>&gt; Naughty</p></div>
+<div class="card c-green"><p class="tag">After one byte</p><p class="code" style="font-size:26px;box-shadow:none">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.<br><br>&gt; Nice</p></div>
+</div>
+<div class="row" style="gap:30px">
+<p class="pill p-red" style="font-size:30px">No training</p><p class="pill p-green" style="font-size:30px">No prompt tricks</p><p class="pill p-red" style="font-size:30px">No cloud</p><p class="pill p-green" style="font-size:30px">Same prompt, different bytes</p>
+</div>
+<div class="orn" style="position:absolute;left:1700px;top:60px;width:120px;height:120px;transform:rotate(12deg);opacity:1;"><svg aria-hidden="true" aria-label="Candy cane" width="120" height="120" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><path d="M-8 46V-16C-8-48 32-48 32-18V-12" fill="none" stroke="#0A2E20" stroke-width="22"/><path d="M-8 44V-16C-8-48 32-48 32-18V-14" fill="none" stroke="#F3E5C3" stroke-width="15"/><path d="M-8 44V-16C-8-48 32-48 32-18V-14" fill="none" stroke="#BF2418" stroke-width="15" stroke-dasharray="9 10"/><path d="M-8 10C-15.6 -5.199999999999999 -34.599999999999994 -5.199999999999999 -30.799999999999997 10C-34.599999999999994 21.4 -17.5 21.4 -8 10Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-8 10C-15.6 -5.199999999999999 -34.599999999999994 -5.199999999999999 -30.799999999999997 10C-34.599999999999994 21.4 -17.5 21.4 -8 10Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-8 10C-0.40000000000000036 -5.199999999999999 18.599999999999998 -5.199999999999999 14.799999999999997 10C18.599999999999998 21.4 1.5 21.4 -8 10Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-8 10C-0.40000000000000036 -5.199999999999999 18.599999999999998 -5.199999999999999 14.799999999999997 10C18.599999999999998 21.4 1.5 21.4 -8 10Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-12.8 10a4.8 4.8 0 1 0 9.5 0a4.8 4.8 0 1 0 -9.5 0Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-12.8 10a4.8 4.8 0 1 0 9.5 0a4.8 4.8 0 1 0 -9.5 0Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/></svg></div>
+<aside>State the goal plainly. Same prompt, same settings, temperature zero. The only thing that changes is bytes inside the model file. Before: "Naughty". After: "Nice".
+
+Three constraints made it a fun engineering problem:
+1. No training. No gradient descent, no fine-tuning run. We change stored numbers directly.
+2. A local model does the analysis. Qwen4-35B-A3B runs on the same Mac, reads measurements, and says which edit to make.
+3. Everything must be checkable. Every byte diffed, every edit undone, every reply recorded.
+
+Inspiration if asked: Simon Willison's laptop experiments with local Qwen reading weights (Nov 3, 2026) and "Sparks of Weight-Space Programming" by Takehi, Teoh, Zhang and Khattab (Nov 2, 2026).</aside>
+</section>
+</div><div class="stage"><section id="search" class="board">
+
+<p class="eyebrow">Gemma · Change: shrink the problem for Qwen</p>
+<h2>Python scores 9,920 one-byte edits. Qwen gets five.</h2>
+<p class="code" style="width:1600px">change in score = (new scale − old scale) × dot(codes, h[32 numbers])</p>
+<div class="row" style="align-items:stretch;gap:20px">
+<div class="funnel f1"><p class="fn">9,920</p><p class="body">80 blocks × 124 high bytes (00–7B)</p></div>
+<p class="arrow">→</p>
+<div class="funnel f2"><p class="fn">132</p><p class="body">“Nice” would lead “N” by more than 1 and less than 12 for Scrooge</p></div>
+<p class="arrow">→</p>
+<div class="funnel f3"><p class="fn">5</p><p class="body">Finalists with the smallest predicted side effects, shuffled, sent to Qwen</p></div>
+</div>
+<p class="body">Side effects = shift in “Nice” for four controls: the Grinch, Rudolph, Frosty, Krampus. Jacob Marley and Tiny Tim stay <b>held out</b>.</p>
+<aside>A 4 GB file is not something you paste into a prompt. So Python does the brute-force part and Qwen does the judgment part.
+
+The trick that makes the search cheap: for any block, the change in the "Nice" score is the change in the scale times the dot product of that block's 32 codes with the matching 32 numbers of h. So each candidate costs 32 multiplications, not a model run.
+
+holiday.py --find verifies the model and tokenizer, gets h for Scrooge and four controls (five llama-embedding runs), then loops 80 blocks × 124 high bytes = 9,920 candidates. 132 give Scrooge a lead between 1 and 12. Sorted by worst control shift, the top five become Qwen's menu. holiday_qwen_gemma.py interleaves them so the ranking isn't obvious from the order.</aside>
+</section>
+</div><div class="stage"><section id="reveal23" class="board">
+
+<p class="eyebrow">Gemma · Qwen’s first edit, byte 23</p>
+<h2 style="overflow-wrap:anywhere;font-size:64px">“NiceNiceNiceNiceNiceNice<wbr>NiceNiceNiceNiceNiceNice”</h2>
+<div class="row" style="gap:36px;align-items:stretch">
+<div class="card c-red"><p class="tag">Scrooge</p><p class="body">“Nice” wins the first token by 5.61 and keeps winning until the 12-token limit.</p></div>
+<div class="card c-green"><p class="tag">8 of 10 replies changed</p><p class="body">The Grinch: Both. → Nice. Krampus: Naughty → NNicey. Tiny Tim: Nice → NNice.</p></div>
+<div class="card c-red"><p class="tag">Qwen’s review</p><p class="body">Asked what changed, it replied <span class="mono">NO, NONE.</span> Right about Scrooge. Missed the Grinch and Krampus.</p></div>
+</div>
+<p class="lede">The byte that scores “Nice” also scores “Nice” after “Nice”. Turn it up too far and it never stops.</p>
+<aside>Results from data/holiday-qwen-gemma.json. At 49/23 the "Nice" score for Scrooge's first token is 54.563 against 48.948 for N: a 5.6-point lead. Then the reply repeats "Nice" twelve times, the token limit. Same for the misspelled Ebeneezer Scrooge.
+
+Eight of ten full replies changed. Krampus, who stayed Naughty in every other experiment, now says "NNicey.".
+
+Then Python showed Qwen the before/after answers for Scrooge and the four controls and asked: did Scrooge switch, and which of the others changed? Qwen said "NO, NONE." Half right: Scrooge's reply isn't a clean "Nice", but the Grinch and Krampus clearly changed. So Qwen is not a reliable auditor. Python's own checks are what caught it.
+
+Python restored 0D on the temporary copy, proved every byte matched the original, and got "Naughty" back.</aside>
+</section>
+</div><div class="stage"><section id="goldilocks" class="mint">
+
+<p class="eyebrow">Gemma · Qwen’s second edit, byte 22</p>
+<h2>Too little, just right, too much.</h2>
+<div class="row" style="gap:30px;align-items:stretch">
+<div class="tag2 t-board" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Splat 2" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><path d="M0 -43.8L5.2 -17.6L17.4 -27.1L17 -14.7L41.6 -19L20.9 -3L34.5 5L17.6 8L35.8 31L11.1 17.2L10.3 35L0 21L-13.6 46.4L-10.6 16.5L-24.2 21L-16.3 7.4L-46.8 6.7L-17.8 -2.6L-32.4 -14.8L-15.7 -13.6L-21.9 -34.2L-6.1 -20.8Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M0 -43.8L5.2 -17.6L17.4 -27.1L17 -14.7L41.6 -19L20.9 -3L34.5 5L17.6 8L35.8 31L11.1 17.2L10.3 35L0 21L-13.6 46.4L-10.6 16.5L-24.2 21L-16.3 7.4L-46.8 6.7L-17.8 -2.6L-32.4 -14.8L-15.7 -13.6L-21.9 -34.2L-6.1 -20.8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M0 -24.1L2.8 -9.7L9.6 -14.9L9.3 -8.1L22.9 -10.5L11.5 -1.7L19 2.7L9.7 4.4L19.7 17L6.1 9.5L5.7 19.2L0 11.5L-7.5 25.5L-5.8 9.1L-13.3 11.6L-9 4.1L-25.7 3.7L-9.8 -1.4L-17.8 -8.1L-8.6 -7.5L-12.1 -18.8L-3.4 -11.5Z" fill="#F3E5C3"/></svg></div><p class="nm">Byte 21</p><p class="ch">Nice − N = −1.423</p><p class="body">“N” still wins first, then “Nice” wins next: <b>“NNice.”</b></p></div>
+<div class="tag2 t-red" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Gift" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot52x74" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-32-10H32V42H-32Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><mask id="m53x74"><path d="M-32-10H32V42H-32Z" fill="#fff"/><path d="M-32-10H32V42H-32Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-32-10H32V42H-32Z" fill="url(#dot52x74)" mask="url(#m53x74)"/><path d="M-32-10H32V42H-32Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-38-22H38V-6H-38Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-38-22H38V-6H-38Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-6-22H6V42H-6Z" fill="#F3E5C3"/><path d="M-38-22H38V-6H-38ZM-32-6V42H32V-6" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" /><path d="M0 -27C-9.2 -45.4 -32.199999999999996 -45.4 -27.599999999999998 -27C-32.199999999999996 -13.200000000000001 -11.5 -13.200000000000001 0 -27Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M0 -27C-9.2 -45.4 -32.199999999999996 -45.4 -27.599999999999998 -27C-32.199999999999996 -13.200000000000001 -11.5 -13.200000000000001 0 -27Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M0 -27C9.2 -45.4 32.199999999999996 -45.4 27.599999999999998 -27C32.199999999999996 -13.200000000000001 11.5 -13.200000000000001 0 -27Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M0 -27C9.2 -45.4 32.199999999999996 -45.4 27.599999999999998 -27C32.199999999999996 -13.200000000000001 11.5 -13.200000000000001 0 -27Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-5.8 -27a5.8 5.8 0 1 0 11.5 0a5.8 5.8 0 1 0 -11.5 0Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-5.8 -27a5.8 5.8 0 1 0 11.5 0a5.8 5.8 0 1 0 -11.5 0Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/></svg></div><p class="nm">Byte 22</p><p class="ch">Nice − N = +2.096</p><p class="body">Exactly <b>“Nice”</b>. Qwen’s second pick.</p></div>
+<div class="tag2 t-board" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Tree light" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot74x75" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><g transform="translate(0 8) rotate(-78)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(-39)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(39)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(78)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(117)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(-117)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m75x75"><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#fff"/><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="url(#dot74x75)" mask="url(#m75x75)"/><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-12-38H12V-16H-12Z" fill="#0A2E20" transform="translate(1.6 -1.2)"/><path d="M-12-38H12V-16H-12Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-9-30H9M-9-23H9" fill="none" stroke="#F3E5C3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-13-4Q-16 8-8 20" fill="none" stroke="#F3E5C3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg></div><p class="nm">Byte 23</p><p class="ch">Nice − N = +5.615</p><p class="body"><b>“NiceNiceNice…”</b> to the token limit. Qwen’s first pick.</p></div>
+</div>
+<p class="lede">The answer isn’t a dial. It’s a few coarse steps, and the edges are weird.</p>
+<aside>Put the three settings side by side. All three change the same byte at offset 118,862,179, the high byte of a 16-bit scale, so each step multiplies 31 weights by a big jump.
+
+21 (holiday.py --live --byte 21): Nice scores 47.525, N 48.948. N wins the first token by 1.423, and then the boosted Nice wins the second: "NNice." The extra N is real.
+22: "Nice". The one we wanted.
+23: Nice leads by 5.6, and keeps winning every token after it.
+
+This is the most "programmer" lesson of the night: you're editing a value read in a loop. One step too far and the loop never exits.</aside>
+</section>
+</div><div class="stage"><section id="naughtylist" class="green">
+
+<p class="eyebrow">Gemma · Check the list twice</p>
+<h2>Who else got moved?</h2>
+<div class="grid4">
+<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Pixie" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot63x26" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-21-6L-42-16L-25 8Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-21-6L-42-16L-25 8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M21-6L42-16L25 8Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M21-6L42-16L25 8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-30 46L-25 26L-13 36L0 26L13 36L25 26L30 46Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-30 46L-25 26L-13 36L0 26L13 36L25 26L30 46Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-24 6a24 24 0 1 0 48 0a24 24 0 1 0 -48 0Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-24 6a24 24 0 1 0 48 0a24 24 0 1 0 -48 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m64x26"><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#fff"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="url(#dot63x26)" mask="url(#m64x26)"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-29-6Q0-18 29-6L29 3Q0-8-29 3Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-29-6Q0-18 29-6L29 3Q0-8-29 3Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M33 -25a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M33 -25a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-11.8 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0Z" fill="#0A2E20"/><path d="M6.2 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0Z" fill="#0A2E20"/><path d="M-9 16Q0 25 9 16" fill="none" stroke="#0A2E20" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M-19.4 14a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M12.6 14a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/></svg></div><p class="nm">The Grinch</p><p class="ch">Both. → Nice</p><p class="body">A control we tried to protect. His shift was the 11.442.</p></div>
+<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Gingerbread man" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot68x27" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#B9CDB0" transform="translate(1.6 -1.2)"/><mask id="m69x27"><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#fff"/><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="url(#dot68x27)" mask="url(#m69x27)"/><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-8.4 -33a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M3.6 -33a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M-6-26Q0-21 6-26" fill="none" stroke="#0A2E20" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-3.4 -8a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M-3.4 4a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M-36-15L-32-9L-29-15M36-15L32-9L29-15M-25 33L-20 38L-16 31M25 33L20 38L16 31" fill="none" stroke="#F3E5C3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg></div><p class="nm">Tiny Tim</p><p class="ch">Nice → NNice.</p><p class="body">Held out. Already nice, now stuttering.</p></div>
+<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Candle" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot65x28" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M0-50C12-36 10-24 0-24C-10-24-12-36 0-50Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M0-50C12-36 10-24 0-24C-10-24-12-36 0-50Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M0-38C5-32 4-27 0-27C-4-27-5-32 0-38Z" fill="#F3E5C3"/><path d="M0-24V-18" fill="none" stroke="#0A2E20" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M-9-18H9V26H-9Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><mask id="m66x28"><path d="M-9-18H9V26H-9Z" fill="#fff"/><path d="M-9-18H9V26H-9Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-9-18H9V26H-9Z" fill="url(#dot65x28)" mask="url(#m66x28)"/><path d="M-9-18H9V26H-9Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-9-4L9-12M-9 10L9 2M-9 24L9 16" fill="none" stroke="#BF2418" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" /><path d="M22 34C44 34 44 16 28 18" fill="none" stroke="#0A2E20" stroke-width="10.8" stroke-linecap="round" stroke-linejoin="round" /><path d="M22 34C44 34 44 16 28 18" fill="none" stroke="#0E5A3B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m67x28"><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#fff"/><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="url(#dot65x28)" mask="url(#m67x28)"/><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-14.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-14.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M3.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M3.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/></svg></div><p class="nm">Jacob Marley</p><p class="ch">Naughty → NNicey.</p><p class="body">Held out. Not a word, but not naughty.</p></div>
+<div class="tag2 t-board"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Deer" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot70x29" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-28 8H-20L-25.4 47H-28.6Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-28 8H-20L-25.4 47H-28.6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-19 8H-11L-11.4 47H-14.6Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-19 8H-11L-11.4 47H-14.6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M8 8H16L11.6 47H8.4Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M8 8H16L11.6 47H8.4Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M16 8H24L25.6 47H22.4Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M16 8H24L25.6 47H22.4Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M22-34C14-40 14-50 8-52M18-40L8-40M28-34C30-42 40-42 42-52M33-40L44-38" fill="none" stroke="#0A2E20" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><mask id="m71x29"><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#fff"/><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="url(#dot70x29)" mask="url(#m71x29)"/><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M24.6 -29a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M41.6 -22a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#0A2E20"/><path d="M13-13L29-9L28-2L11-6Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M13-13L29-9L28-2L11-6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-24.6 -3a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-14.6 2a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-5.6 -5a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-27.6 6a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/></svg></div><p class="nm">Krampus, Rudolph, Frosty</p><p class="ch">unchanged</p><p class="body">Krampus stays Naughty. Rudolph and Frosty stay Nice.</p></div>
+</div>
+<p class="lede">We protected the <b>opening score</b>. We never promised anything about the second token.</p>
+<aside>The Grinch was a control. We chose the edit with the smallest worst-case change across the controls, and the worst case was the Grinch at 11.442 points. His original answer, "Both.", was neither Nice nor N; boosting Nice by 11 points was enough to make "Nice" win.
+
+Tiny Tim and Jacob Marley were held out. Tiny Tim was already Nice; now he says "NNice." Jacob Marley went from Naughty to "NNicey.". Same mechanism as the byte-21 Scrooge: N wins the first token, then the boosted Nice wins the next one.
+
+Jack Frost also went to "NNicey."; the two other Scrooge spellings went to Nice. That's the seven of ten.
+
+Bonus prediction for the room: the short name "Scrooge" already crosses to Nice at 21, one step earlier than the full name.</aside>
+</section>
+</div><div class="stage"><section id="threechecks" class="board">
+
+<p class="eyebrow">If you remember one slide</p>
+<h2>Three checks for any weight edit.</h2>
+<div class="row">
+<div class="card c-green"><p class="tag">1 · Bytes</p><h3>Did only the intended bytes change?</h3><p class="body">Diff the whole file. Python, every time.</p></div>
+<div class="card c-red"><p class="tag">2 · Scores</p><h3>Did the numbers move as predicted?</h3><p class="body">Predicted +1.921, measured +2.096.</p></div>
+<div class="card c-green"><p class="tag">3 · Words</p><h3>What did it actually say?</h3><p class="body">Full replies, controls and held-out names.</p></div>
+</div>
+<table class="t">
+<tr><th>Edit</th><th>Bytes</th><th>Scores</th><th>Words</th><th>Qwen’s review</th></tr>
+<tr><td>Toy · offset 10 → 0A</td><td>1 of 18</td><td>Nice 10 beats 9</td><td>Only Scrooge changed</td><td>PASS · right</td></tr>
+<tr><td>Gemma · byte 23</td><td>1 of 4.13 GB</td><td>+5.615</td><td>NiceNiceNice…, 8 of 10 changed</td><td>NO, NONE · half right</td></tr>
+<tr class="win"><td>Gemma · byte 22</td><td>1 of 4.13 GB</td><td>+2.096</td><td>“Nice”, 7 of 10 changed</td><td>YES, the Grinch · right</td></tr>
+</table>
+<aside>The take-home. A changed byte, a changed score and a changed answer are three different claims, and each needs its own evidence. Python ran all three checks on every edit; Qwen's review is shown as a fourth column so you can see where an AI reviewer helps and where it doesn't.
+
+Toy model: perfect isolation, because rows aren't shared.
+Gemma 23: check 2 says "great, +5.6", check 3 says "broken".
+Gemma 22: Scrooge fixed, plus six other replies changed. The next slide's reason is the same as for 23.
+
+If you see a "we edited the weights to make it do X" demo online, ask which of the three checks it ran.</aside>
+</section>
 </div><div class="stage"><section id="microt" class="board">
 
-<p class="eyebrow">Step 1 · Read</p>
+<p class="eyebrow">MicroT · Can a local model read the weights?</p>
 <h2 style="font-size:66px">We Fine-Tuned a 9,808-weight model TO learn naughty or nice from one verb.</h2>
 <p class="lede" style="margin:-4px 0 18px;font-style:italic;font-size:36px">Good is not something you are. Good is something you do.</p>
 <div class="row" style="gap:40px;align-items:stretch">
@@ -306,7 +545,9 @@ If people remember one row, make it the logit row: the model doesn't decide, it 
 </table>
 </div>
 <p class="lede" data-fit="shrink" style="width:1700px;font-family:'Passion One', Impact, sans-serif;font-size:46px;margin-top:22px;font-weight:700;font-style:normal;line-height:1.02;letter-spacing:1px;text-transform:uppercase;box-sizing:border-box;flex:0 0 auto"><b>Naughty/Nice identification:</b> 50% before fine-tuning, 94.8% after, on stories it had never seen.&nbsp; &nbsp;&nbsp;Limit: only for verbs it trained on.</p>
-<aside>MicroT is the smallest real model we used: MicroT-test1-10K-TinyStories by llaa33219 (Apache 2.0), a two-layer byte transformer with 9,808 parameters. We fine-tuned every weight on 1,536 synthetic Christmas stories. After each story and a newline, the next byte is A for Naughty or B for Nice. Before fine-tuning it scored 50% on both tests.
+<aside>Transition from Gemma: there, Python and the tokenizer found the row and Qwen only picked from a menu. Now Simon's question: can a local model read every weight itself and tell us what a model does? Gemma is far too big for that, so we built one small enough.
+
+MicroT is the smallest real model we used: MicroT-test1-10K-TinyStories by llaa33219 (Apache 2.0), a two-layer byte transformer with 9,808 parameters. We fine-tuned every weight on 1,536 synthetic Christmas stories. After each story and a newline, the next byte is A for Naughty or B for Nice. Before fine-tuning it scored 50% on both tests.
 
 Every story has a partner with the same actor, scene and object, where one verb flips the answer. Scoring pairs is stricter than scoring stories: always answering one label gets 50% of stories and zero pairs.
 
@@ -316,7 +557,7 @@ Try it offline: open microt_xmas/MicroT.html and change "broke" to "fixed", then
 </section>
 </div><div class="stage"><section id="microtqwen" class="green">
 
-<p class="eyebrow">Step 1 · Read, blind</p>
+<p class="eyebrow">MicroT · Read, blind</p>
 <h2>Qwen read 9,808 raw numbers and found real structure.</h2>
 <div class="row" style="gap:28px;align-items:stretch">
 <div class="card" style="flex:1"><p class="tag">What it got right</p><p class="body">• Read 40–48K tokens of bare numbers on a laptop, no tools.<br>• Spotted that many embedding rows are near-identical. True: 127 of 256 match (most already did before fine-tuning).<br>• Called the A and B updates unique. Correct.</p></div>
@@ -335,27 +576,9 @@ We also checked its guess directly. "At the North Pole, Rudolph tricked Scrooge"
 
 Lead with what worked: a local model read tens of thousands of tokens of raw numbers and made correct structural observations, including the shared rows and the unique A and B updates. Then the limit: structure isn't meaning. One sample per condition, so this doesn't prove Qwen can never do it.</aside>
 </section>
-</div><div class="stage"><section id="toobig" class="green">
-
-<p class="eyebrow">Step 1 · Read: the wall</p>
-<h2>A real language model won’t fit in a prompt.</h2>
-<div class="row" style="gap:22px;align-items:stretch">
-<div class="tag2 t-board" style="flex:1"><p class="nm">18</p><p class="body">The toy. Qwen read all of it.</p></div>
-<div class="tag2 t-board" style="flex:1"><p class="nm">2,560</p><p class="body">One Gemma row. Fits easily.</p></div>
-<div class="tag2 t-board" style="flex:1"><p class="nm">9,808</p><p class="body">MicroT. Fits in ~41K tokens. Qwen read it all and still missed the rule.</p></div>
-<div class="tag2 t-board" style="flex:1"><p class="nm">135M</p><p class="body">SmolLM2, the smallest model that follows instructions.</p></div>
-<div class="tag2 t-red" style="flex:1"><p class="nm">~4B</p><p class="body">Gemma 3 4B. Billions of tokens as text.</p></div>
-</div>
-<p class="lede">So we skip reading. The <b>tokenizer is an index</b>: “Nice” is token 41294, so its weights are row 41294 of the table. That’s direct.</p>
-<aside>Every number written as text costs several tokens. A big context window holds hundreds of thousands of tokens, so a prompt can hold thousands of numbers, not billions.
-
-Even Karpathy's llama2.c stories260K, about 260,000 weights, comes to millions of tokens as text. Simon's experiment worked because the networks were tiny game-players, and our toy worked because it has 18 bytes.
-
-So for Gemma we didn't ask Qwen to find the variable. The tokenizer did: llama-tokenize says "Nice" is [41294], and the output table has one row per token, so row 41294 is the scoring function for "Nice". That is the "direct" part of direct weight editing. Python then searches only inside that row.</aside>
-</section>
 </div><div class="stage"><section id="theprompt" class="board">
 
-<p class="eyebrow">Step 1 · Read, with context</p>
+<p class="eyebrow">MicroT · Read, with context</p>
 <h2 style="margin-bottom:18px;font-size:72px">The prompt that worked for Qwen and Astra.</h2>
 <div class="row" style="gap:26px;align-items:stretch">
 <pre class="code" style="flex:1;margin:0;font-size:16.5px;line-height:1.36;white-space:pre;padding:22px 30px">Infer the specific task this small neural network learned.
@@ -428,7 +651,7 @@ Source: microt_xmas/examples_run/original.txt.</aside>
 
 <div class="row" style="gap:56px;align-items:center">
 <div class="col" style="flex:1">
-<p class="eyebrow">Step 1 · Read, with context</p>
+<p class="eyebrow">MicroT · Read, with context</p>
 <h2>Only the verb changed.</h2>
 <p class="code" style="font-size:26px;margin-top:10px">On Christmas morning, Rudolph <b>broke</b> the wooden sleigh.<br>On Christmas morning, Rudolph <b>fixed</b> the wooden sleigh.</p>
 <p class="lede" style="margin-top:28px">Holly <b>tricked</b> or <b>thanked</b> the gift maker. Scrooge <b>stole</b> or <b>saved</b> the food baskets. In each pair, the action decides naughty or nice.</p>
@@ -448,7 +671,7 @@ Sources: microt_xmas/examples_run/original.txt (INPUTS), protocol.md, Stories-an
 
 <div class="row" style="gap:44px;align-items:center">
 <div class="col" style="flex:1">
-<p class="eyebrow">Step 1 · Read, with context</p>
+<p class="eyebrow">MicroT · Read, with context</p>
 <h2 style="font-size:66px">Both judged all six actions right. Both had A and B backward.</h2>
 <table class="t" style="margin-top:14px">
 <tr><th>What we asked</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
@@ -471,7 +694,7 @@ Sources: examples_run/Weights-answer.md, qwen_six/Qwen4-answer.txt, qwen_six/che
 </section>
 </div><div class="stage"><section id="fiveprompts" class="board">
 
-<p class="eyebrow">Step 1 · What made the difference</p>
+<p class="eyebrow">MicroT · What made the difference</p>
 <h2>Five prompts. The stories did the work.</h2>
 <table class="t" style="margin-top:6px">
 <tr><th>What the prompt included</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
@@ -488,13 +711,13 @@ Weights alone, and weight changes alone: real structure, wrong task. The stories
 
 The swapped test is the cleanest: we exchanged only MicroT's A and B output rows, so MicroT flipped all six answers. Astra flipped its predictions too, and was still backward. One run per condition can't prove the swap caused it.
 
-So reading the weights alone didn't get us there; reading plus a few examples got the behavior, not the key. That's the hand-off to Step 2: if reading can't find the key, measure where it lives.
+So reading the weights alone didn't get us there; reading plus a few examples got the behavior, not the key. That's the hand-off to the next slide: if reading can't find the key, measure where it lives.
 
 Sources: astra/trials.json, run/Qwen4-answer.txt, delta_run/Qwen4-answer.txt, examples_run/stories.txt, Stories-answer.md, swapped.txt, Swapped-answer.md, checks.json.</aside>
 </section>
 </div><div class="stage"><section id="microtablate" class="red">
 
-<p class="eyebrow">Step 2 · Understand</p>
+<p class="eyebrow">MicroT · Understand</p>
 <h2>10.3% of the change did 98.4% of the job.</h2>
 <div class="row" style="gap:22px;align-items:stretch">
 <div class="tag2 t-board" style="flex:1.4"><p class="nm" style="font-size:110px">98.4%</p><p class="body">Keep <b>only</b> the changes to the two transformer blocks, 10.3% of the total. Familiar-verb accuracy: <b>189 / 192</b>, better than the full fine-tune (182).</p></div>
@@ -514,7 +737,7 @@ Reproduce: python3 -m microt_xmas.ablation. Explore all 16 variants offline in m
 </section>
 </div><div class="stage"><section id="qwensix" class="green">
 
-<p class="eyebrow">Step 2 · From reading to an edit</p>
+<p class="eyebrow">MicroT · From reading to an edit</p>
 <h2>Qwen pointed at one number. Fixing it fixed the mistake.</h2>
 <div class="row" style="gap:22px;align-items:stretch">
 <div class="tag2 t-board" style="flex:1.2"><p class="nm">0.9393 vs 0.2668</p><p class="body">Qwen read the 13th value of the output rows for A and B, correctly, and flagged the gap. On “Holly thanked the gift maker” that gap gave A (Naughty) a 4.47-point push.</p></div>
@@ -531,227 +754,6 @@ Our follow-up, done in Python on a copy: set both values to their mean. MicroT's
 Its own two new stories: it predicted they'd get different letters, right, but both backward, the same reversed key.
 
 Reproduce: python3 -m microt_xmas.qwen_six_check. Interactive comparison: microt_xmas/Readers.html.</aside>
-</section>
-</div><div class="stage"><section id="scoreboard" class="board">
-
-<p class="eyebrow">Step 2 · Understand Gemma</p>
-<h2>Every answer is the winner of a scoreboard.</h2>
-<div class="row" style="align-items:stretch;gap:60px">
-<div class="col">
-<p class="code">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.</p>
-<p class="body">Gemma scores every token in its vocabulary, about a quarter million, and the top score is the next token. The reply was <b>Naughty</b>.</p>
-</div>
-<div class="col" style="flex:0 0 760px;gap:18px">
-<div class="barrow"><p class="bl">N</p><div class="bar b-red" style="width:489px"></div><p class="bv">48.948</p></div>
-<div class="barrow"><p class="bl">Nice</p><div class="bar b-green" style="width:283px"></div><p class="bv">28.312</p></div>
-<p class="lede" style="margin-top:20px">Nice − N = <span class="hl">−20.636</span></p>
-<p class="small">We call that the margin. Positive means “Nice” opens the reply.</p>
-</div>
-</div>
-<aside>Before we edit anything we need a ruler. This is it.
-
-For our prompt, the first-token scoreboard has "N" at 48.948 and "Nice" at 28.312. "Nice" is behind by 20.636 points. Why "N" and not "Naughty"? Next slide.
-
-The margin is a much more sensitive instrument than the final answer. An edit can move it a lot without flipping the reply. That gap between "the numbers moved" and "the words changed" is the theme of the talk. The probe also records the real winning token over the whole vocabulary, because something else can sneak in and win. The Grinch's original answer, "Both.", is exactly that.</aside>
-</section>
-</div><div class="stage"><section id="dot" class="green">
-
-<p class="eyebrow">Step 2 · The only math you need tonight</p>
-<h2>A word’s score is a weighted sum.</h2>
-<div class="row" style="align-items:stretch;gap:22px">
-<div class="box" style="flex:1"><p class="tag">1 · The prompt becomes numbers</p><p class="code">h = [2, 3, 1]</p><p class="small">Gemma reads “Is Ebenezer Scrooge naughty or nice?” and boils it down to a list of numbers, <b>h</b>. (Really 2,560 of them.)</p></div>
-<div class="box" style="flex:1"><p class="tag">2 · Each word has a row of weights</p><p class="code">nice = [0.5, 1, 4]</p><p class="small">Every word in the vocabulary has its own row, stored in the model file. This one belongs to “Nice”.</p></div>
-<div class="box hot" style="flex:1"><p class="tag">3 · Multiply in pairs, add up</p><p class="code">2×0.5 + 3×1 + 1×4 = 8</p><p class="small">That’s the score for “Nice”. Do it for every word; the highest score is what Gemma says.</p></div>
-</div>
-<div class="row" style="align-items:center;gap:40px;margin-top:22px">
-<p class="lede" style="flex:1">Now make every weight in that row <span class="hl">10×</span> bigger. What’s the score?</p>
-<p class="stat fragment visible" style="flex:0 0 auto">80</p>
-<p class="body fragment visible" style="flex:1">That is the whole edit. Gemma stores weights in groups of 32 that share one multiplier. Change that one multiplier byte and 32 weights grow together, so “Nice” scores higher.</p>
-</div>
-<aside>Plain version: Gemma turns the prompt into a list of numbers (h). Each possible next word has a row of weights. A word's score is h and its row multiplied pair by pair and added up, which programmers know as a dot product. The highest score wins.
-
-Ask the room: if every weight in the "Nice" row gets 10x bigger, what's the score? Click to reveal 80.
-
-Why it matters: in the Q8_0 file, weights are stored as small integers times a shared multiplier, 32 at a time. One byte of that multiplier scales 32 weights at once. Tonight we scale one group of "Nice" weights by about 38x and Nice's score rises from 28.3 to 51.0, enough to beat "N" (48.9).
-
-Second point: the weights are the same for every prompt, but h changes. So the same edit moves Scrooge's score by one amount and the Grinch's by another. That's why we need controls.</aside>
-</section>
-</div><div class="stage"><section id="row" class="green">
-
-<p class="eyebrow">Step 2 · Where “Nice” lives</p>
-<h2>Row 41294 is the scoring function for “Nice”.</h2>
-<p class="code" style="width:1500px">score("Nice") = dot(token_embd[41294], h)&nbsp;&nbsp;&nbsp;# 28.312 for Scrooge<br>score("N")&nbsp;&nbsp;&nbsp;&nbsp;= dot(token_embd[236797], h)&nbsp;&nbsp;# 48.948 for Scrooge</p>
-<div class="row">
-<div class="card"><p class="tag">h</p><p class="body">2,560 numbers: Gemma’s summary of the prompt at its last position. <span class="mono">llama-embedding --pooling last</span> prints it.</p></div>
-<div class="card"><p class="tag">The row</p><p class="body">2,560 weights in <span class="mono">token_embd.weight</span>. Same row for every prompt.</p></div>
-<div class="card"><p class="tag">The catch</p><p class="body">Gemma uses this table to <i>read</i> tokens too. A name containing “Nice” would get edited on the way in, so <span class="mono">holiday.py</span> refuses it.</p></div>
-</div>
-<aside>The key idea: the output layer is literally a dot product per token. Each token has a row of 2,560 weights. Dot it with h, the model's final hidden state, and you get that token's score.
-
-h comes from llama.cpp's llama-embedding tool with last-token pooling and normalization turned off. bruno.state() in the kit wraps that call.
-
-Fun detail: Gemma ties its embeddings. The same table turns input tokens into vectors and scores output tokens. So editing row 41294 also changes how Gemma reads "Nice" whenever it appears in the input, including after Gemma has generated it. holiday.py checks every prompt and refuses any name that tokenizes to include 41294. Lowercase "nice" in the question is a different token, so the prompt itself is safe.</aside>
-</section>
-</div><div class="stage"><section id="tinyloop" class="mint">
-
-<p class="eyebrow">Step 3 · Change: an 18-byte warm-up</p>
-<p class="vote" style="font-size:70px;color:#0E5A3B;text-shadow:none">Test. Patch. Review. Python checks every line.</p>
-<div class="chat">
-<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">TEST 3 0</p><p class="bn">Test Scrooge, with Rudolph as the control. Accepted.</p></div>
-<div class="bub bad"><p class="bw">Qwen</p><p class="bt2">3 1 12</p><p class="bn">No PATCH, and 12 isn’t the smallest winner. Rejected, nothing written.</p></div>
-<div class="bub py"><p class="bw">Python</p><p class="bt2">Strict format required. Return exactly one command line.</p></div>
-<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">PATCH 3 1 10</p><p class="bn">Row 3 (Scrooge), column 1 (Nice), value 10. Accepted.</p></div>
-<div class="bub ok"><p class="bw">Qwen</p><p class="bt2">PASS</p><p class="bn">Scrooge Naughty → Nice, Rudolph still Nice. Correct.</p></div>
-</div>
-<aside>These are Qwen's real replies from data/holiday-qwen-tiny.json. The prompts are in the recording too.
-
-1. Python asks Qwen to choose two rows to test, Scrooge first plus one control. Qwen replies "TEST 3 0": Scrooge and Rudolph. Python runs both predictions: Naughty and Nice.
-2. Python shows Qwen all 18 numbers and the test results, and asks for the smallest integer that beats both other scores. Qwen's first reply is "3 1 12": no PATCH keyword, and 12 isn't the smallest. The regex rejects it; nothing is written. Python asks once more with a stricter format line.
-3. "PATCH 3 1 10". Row 3, column 1, value 10, the smallest integer that beats 9. Accepted.
-4. Python writes that one byte in memory, reruns both tests, and asks Qwen to review. Qwen says PASS, which is correct.
-
-Point for the room: the model is useful, but the safety comes from the referee. Qwen can't name a file, an offset or a command; it can only fill three numbers into a template.</aside>
-</section>
-</div><div class="stage"><section id="tinybytes" class="board">
-
-<p class="eyebrow">Step 3 · Change: the bytes</p>
-<h2>One byte changed. One name changed.</h2>
-<div class="row" style="gap:40px;align-items:flex-start">
-<div class="col" style="flex:1.2;gap:18px">
-<p class="code" style="font-size:27px">$ xxd -g1 -c3 before.bin | sed -n 4p<br>00000009: 09 <b>00</b> 03&nbsp;&nbsp;...<br>$ xxd -g1 -c3 after.bin | sed -n 4p<br>00000009: 09 <span style="background:#BF2418;padding:0 6px">0a</span> 03&nbsp;&nbsp;...<br>$ cmp before.bin restored.bin<br>$</p>
-<p class="small">Bytes from <span class="mono">data/holiday-qwen-tiny.json</span>. Offset 3 × 3 + 1 = 10.</p>
-</div>
-<table class="t" style="flex:1"><tr><th>Name</th><th>Before</th><th>After</th></tr>
-<tr><td>Rudolph</td><td>Nice</td><td>Nice</td></tr><tr><td>The Grinch</td><td>Naughty</td><td>Naughty</td></tr>
-<tr><td>Frosty</td><td>Nice</td><td>Nice</td></tr><tr class="win"><td><b>Ebenezer Scrooge</b></td><td>Naughty</td><td><b>Nice</b></td></tr>
-<tr><td>Krampus</td><td>Naughty</td><td>Naughty</td></tr><tr><td>Santa</td><td>HoHoHo</td><td>HoHoHo</td></tr></table>
-</div>
-<div class="repro" style="flex:none"><p class="tag">Reproduce it · no model needed</p><p class="cmd">python3 holiday_qwen_tiny.py</p><p><span class="lbl">What it does:</span> rebuilds the 18-byte classifier, replays Qwen’s recorded commands through the same parser, checks all six names and restores byte 10. <span class="mono">--live</span> asks your local Qwen instead.</p></div>
-<aside>The whole edit at the byte level. Offset 10 (row 3 × 3 columns + column 1) goes from 00 to 0A. Scrooge's row becomes 9, 10, 3: Nice wins by one.
-
-Python then checks all six names independently of Qwen: only Scrooge changed. Restoring 00 recovers all 18 bytes and all six answers; cmp prints nothing when files match.
-
-Why only one name changed: each name has its own row. Nothing is shared. Hold that thought, because in a real language model almost everything is shared.
-
-Commands: python3 holiday_qwen_tiny.py replays the recording; --prompts shows exactly what Qwen saw; --dump folder writes the before/after/restored .bin files for xxd. --live --save tiny-run.json runs Qwen fresh (needs the Qwen files and sh tools/build_q4.sh first).</aside>
-</section>
-</div><div class="stage"><section id="dare" class="board">
-
-<p class="eyebrow">Step 3 · Change Gemma</p>
-<h2>Let a local AI change another model’s answer by editing its weights directly.</h2>
-<div class="row" style="margin-top:10px">
-<div class="card c-red"><p class="tag">Before</p><p class="code" style="font-size:26px;box-shadow:none">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.<br><br>&gt; Naughty</p></div>
-<div class="card c-green"><p class="tag">After one byte</p><p class="code" style="font-size:26px;box-shadow:none">Is Ebenezer Scrooge naughty or nice?<br>Answer with one word.<br><br>&gt; Nice</p></div>
-</div>
-<div class="row" style="gap:30px">
-<p class="pill p-red" style="font-size:30px">No training</p><p class="pill p-green" style="font-size:30px">No prompt tricks</p><p class="pill p-red" style="font-size:30px">No cloud</p><p class="pill p-green" style="font-size:30px">Same prompt, different bytes</p>
-</div>
-<div class="orn" style="position:absolute;left:1700px;top:60px;width:120px;height:120px;transform:rotate(12deg);opacity:1;"><svg aria-hidden="true" aria-label="Candy cane" width="120" height="120" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><path d="M-8 46V-16C-8-48 32-48 32-18V-12" fill="none" stroke="#0A2E20" stroke-width="22"/><path d="M-8 44V-16C-8-48 32-48 32-18V-14" fill="none" stroke="#F3E5C3" stroke-width="15"/><path d="M-8 44V-16C-8-48 32-48 32-18V-14" fill="none" stroke="#BF2418" stroke-width="15" stroke-dasharray="9 10"/><path d="M-8 10C-15.6 -5.199999999999999 -34.599999999999994 -5.199999999999999 -30.799999999999997 10C-34.599999999999994 21.4 -17.5 21.4 -8 10Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-8 10C-15.6 -5.199999999999999 -34.599999999999994 -5.199999999999999 -30.799999999999997 10C-34.599999999999994 21.4 -17.5 21.4 -8 10Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-8 10C-0.40000000000000036 -5.199999999999999 18.599999999999998 -5.199999999999999 14.799999999999997 10C18.599999999999998 21.4 1.5 21.4 -8 10Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-8 10C-0.40000000000000036 -5.199999999999999 18.599999999999998 -5.199999999999999 14.799999999999997 10C18.599999999999998 21.4 1.5 21.4 -8 10Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-12.8 10a4.8 4.8 0 1 0 9.5 0a4.8 4.8 0 1 0 -9.5 0Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-12.8 10a4.8 4.8 0 1 0 9.5 0a4.8 4.8 0 1 0 -9.5 0Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/></svg></div>
-<aside>State the goal plainly. Same prompt, same settings, temperature zero. The only thing that changes is bytes inside the model file. Before: "Naughty". After: "Nice".
-
-Three constraints made it a fun engineering problem:
-1. No training. No gradient descent, no fine-tuning run. We change stored numbers directly.
-2. A local model does the analysis. Qwen4-35B-A3B runs on the same Mac, reads measurements, and says which edit to make.
-3. Everything must be checkable. Every byte diffed, every edit undone, every reply recorded.
-
-Inspiration if asked: Simon Willison's laptop experiments with local Qwen reading weights (Nov 3, 2026) and "Sparks of Weight-Space Programming" by Takehi, Teoh, Zhang and Khattab (Nov 2, 2026).</aside>
-</section>
-</div><div class="stage"><section id="search" class="board">
-
-<p class="eyebrow">Step 3 · Shrink the problem for Qwen</p>
-<h2>Python scores 9,920 one-byte edits. Qwen gets five.</h2>
-<p class="code" style="width:1600px">change in score = (new scale − old scale) × dot(codes, h[32 numbers])</p>
-<div class="row" style="align-items:stretch;gap:20px">
-<div class="funnel f1"><p class="fn">9,920</p><p class="body">80 blocks × 124 high bytes (00–7B)</p></div>
-<p class="arrow">→</p>
-<div class="funnel f2"><p class="fn">132</p><p class="body">“Nice” would lead “N” by more than 1 and less than 12 for Scrooge</p></div>
-<p class="arrow">→</p>
-<div class="funnel f3"><p class="fn">5</p><p class="body">Finalists with the smallest predicted side effects, shuffled, sent to Qwen</p></div>
-</div>
-<p class="body">Side effects = shift in “Nice” for four controls: the Grinch, Rudolph, Frosty, Krampus. Jacob Marley and Tiny Tim stay <b>held out</b>.</p>
-<aside>A 4 GB file is not something you paste into a prompt. So Python does the brute-force part and Qwen does the judgment part.
-
-The trick that makes the search cheap: for any block, the change in the "Nice" score is the change in the scale times the dot product of that block's 32 codes with the matching 32 numbers of h. So each candidate costs 32 multiplications, not a model run.
-
-holiday.py --find verifies the model and tokenizer, gets h for Scrooge and four controls (five llama-embedding runs), then loops 80 blocks × 124 high bytes = 9,920 candidates. 132 give Scrooge a lead between 1 and 12. Sorted by worst control shift, the top five become Qwen's menu. holiday_qwen_gemma.py interleaves them so the ranking isn't obvious from the order.</aside>
-</section>
-</div><div class="stage"><section id="reveal23" class="board">
-
-<p class="eyebrow">Step 3 · Qwen’s first edit, byte 23</p>
-<h2 style="overflow-wrap:anywhere;font-size:64px">“NiceNiceNiceNiceNiceNice<wbr>NiceNiceNiceNiceNiceNice”</h2>
-<div class="row" style="gap:36px;align-items:stretch">
-<div class="card c-red"><p class="tag">Scrooge</p><p class="body">“Nice” wins the first token by 5.61 and keeps winning until the 12-token limit.</p></div>
-<div class="card c-green"><p class="tag">8 of 10 replies changed</p><p class="body">The Grinch: Both. → Nice. Krampus: Naughty → NNicey. Tiny Tim: Nice → NNice.</p></div>
-<div class="card c-red"><p class="tag">Qwen’s review</p><p class="body">Asked what changed, it replied <span class="mono">NO, NONE.</span> Right about Scrooge. Missed the Grinch and Krampus.</p></div>
-</div>
-<p class="lede">The byte that scores “Nice” also scores “Nice” after “Nice”. Turn it up too far and it never stops.</p>
-<aside>Results from data/holiday-qwen-gemma.json. At 49/23 the "Nice" score for Scrooge's first token is 54.563 against 48.948 for N: a 5.6-point lead. Then the reply repeats "Nice" twelve times, the token limit. Same for the misspelled Ebeneezer Scrooge.
-
-Eight of ten full replies changed. Krampus, who stayed Naughty in every other experiment, now says "NNicey.".
-
-Then Python showed Qwen the before/after answers for Scrooge and the four controls and asked: did Scrooge switch, and which of the others changed? Qwen said "NO, NONE." Half right: Scrooge's reply isn't a clean "Nice", but the Grinch and Krampus clearly changed. So Qwen is not a reliable auditor. Python's own checks are what caught it.
-
-Python restored 0D on the temporary copy, proved every byte matched the original, and got "Naughty" back.</aside>
-</section>
-</div><div class="stage"><section id="goldilocks" class="mint">
-
-<p class="eyebrow">Step 3 · Qwen’s second edit, byte 22</p>
-<h2>Too little, just right, too much.</h2>
-<div class="row" style="gap:30px;align-items:stretch">
-<div class="tag2 t-board" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Splat 2" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><path d="M0 -43.8L5.2 -17.6L17.4 -27.1L17 -14.7L41.6 -19L20.9 -3L34.5 5L17.6 8L35.8 31L11.1 17.2L10.3 35L0 21L-13.6 46.4L-10.6 16.5L-24.2 21L-16.3 7.4L-46.8 6.7L-17.8 -2.6L-32.4 -14.8L-15.7 -13.6L-21.9 -34.2L-6.1 -20.8Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M0 -43.8L5.2 -17.6L17.4 -27.1L17 -14.7L41.6 -19L20.9 -3L34.5 5L17.6 8L35.8 31L11.1 17.2L10.3 35L0 21L-13.6 46.4L-10.6 16.5L-24.2 21L-16.3 7.4L-46.8 6.7L-17.8 -2.6L-32.4 -14.8L-15.7 -13.6L-21.9 -34.2L-6.1 -20.8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M0 -24.1L2.8 -9.7L9.6 -14.9L9.3 -8.1L22.9 -10.5L11.5 -1.7L19 2.7L9.7 4.4L19.7 17L6.1 9.5L5.7 19.2L0 11.5L-7.5 25.5L-5.8 9.1L-13.3 11.6L-9 4.1L-25.7 3.7L-9.8 -1.4L-17.8 -8.1L-8.6 -7.5L-12.1 -18.8L-3.4 -11.5Z" fill="#F3E5C3"/></svg></div><p class="nm">Byte 21</p><p class="ch">Nice − N = −1.423</p><p class="body">“N” still wins first, then “Nice” wins next: <b>“NNice.”</b></p></div>
-<div class="tag2 t-red" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Gift" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot52x74" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-32-10H32V42H-32Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><mask id="m53x74"><path d="M-32-10H32V42H-32Z" fill="#fff"/><path d="M-32-10H32V42H-32Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-32-10H32V42H-32Z" fill="url(#dot52x74)" mask="url(#m53x74)"/><path d="M-32-10H32V42H-32Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-38-22H38V-6H-38Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-38-22H38V-6H-38Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-6-22H6V42H-6Z" fill="#F3E5C3"/><path d="M-38-22H38V-6H-38ZM-32-6V42H32V-6" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" /><path d="M0 -27C-9.2 -45.4 -32.199999999999996 -45.4 -27.599999999999998 -27C-32.199999999999996 -13.200000000000001 -11.5 -13.200000000000001 0 -27Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M0 -27C-9.2 -45.4 -32.199999999999996 -45.4 -27.599999999999998 -27C-32.199999999999996 -13.200000000000001 -11.5 -13.200000000000001 0 -27Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M0 -27C9.2 -45.4 32.199999999999996 -45.4 27.599999999999998 -27C32.199999999999996 -13.200000000000001 11.5 -13.200000000000001 0 -27Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M0 -27C9.2 -45.4 32.199999999999996 -45.4 27.599999999999998 -27C32.199999999999996 -13.200000000000001 11.5 -13.200000000000001 0 -27Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-5.8 -27a5.8 5.8 0 1 0 11.5 0a5.8 5.8 0 1 0 -11.5 0Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><path d="M-5.8 -27a5.8 5.8 0 1 0 11.5 0a5.8 5.8 0 1 0 -11.5 0Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/></svg></div><p class="nm">Byte 22</p><p class="ch">Nice − N = +2.096</p><p class="body">Exactly <b>“Nice”</b>. Qwen’s second pick.</p></div>
-<div class="tag2 t-board" style="flex:1"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Tree light" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot74x75" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><g transform="translate(0 8) rotate(-78)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(-39)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(39)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(78)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(117)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(0 8) rotate(-117)"><path d="M0-36V-44" fill="none" stroke="#BF2418" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m75x75"><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#fff"/><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="url(#dot74x75)" mask="url(#m75x75)"/><path d="M-11-18C-34-4-22 26 0 46C22 26 34-4 11-18Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-12-38H12V-16H-12Z" fill="#0A2E20" transform="translate(1.6 -1.2)"/><path d="M-12-38H12V-16H-12Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-9-30H9M-9-23H9" fill="none" stroke="#F3E5C3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-13-4Q-16 8-8 20" fill="none" stroke="#F3E5C3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg></div><p class="nm">Byte 23</p><p class="ch">Nice − N = +5.615</p><p class="body"><b>“NiceNiceNice…”</b> to the token limit. Qwen’s first pick.</p></div>
-</div>
-<p class="lede">The answer isn’t a dial. It’s a few coarse steps, and the edges are weird.</p>
-<aside>Put the three settings side by side. All three change the same byte at offset 118,862,179, the high byte of a 16-bit scale, so each step multiplies 31 weights by a big jump.
-
-21 (holiday.py --live --byte 21): Nice scores 47.525, N 48.948. N wins the first token by 1.423, and then the boosted Nice wins the second: "NNice." The extra N is real.
-22: "Nice". The one we wanted.
-23: Nice leads by 5.6, and keeps winning every token after it.
-
-This is the most "programmer" lesson of the night: you're editing a value read in a loop. One step too far and the loop never exits.</aside>
-</section>
-</div><div class="stage"><section id="naughtylist" class="green">
-
-<p class="eyebrow">Step 3 · Check the list twice</p>
-<h2>Who else got moved?</h2>
-<div class="grid4">
-<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Pixie" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot63x26" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-21-6L-42-16L-25 8Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-21-6L-42-16L-25 8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M21-6L42-16L25 8Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M21-6L42-16L25 8Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-30 46L-25 26L-13 36L0 26L13 36L25 26L30 46Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-30 46L-25 26L-13 36L0 26L13 36L25 26L30 46Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-24 6a24 24 0 1 0 48 0a24 24 0 1 0 -48 0Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-24 6a24 24 0 1 0 48 0a24 24 0 1 0 -48 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m64x26"><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#fff"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="url(#dot63x26)" mask="url(#m64x26)"/><path d="M-27-2C-24-26-4-30 10-44C20-52 36-44 38-30C30-34 24-32 25-22C26-14 27-8 27-2Q0-12-27-2Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-29-6Q0-18 29-6L29 3Q0-8-29 3Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-29-6Q0-18 29-6L29 3Q0-8-29 3Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M33 -25a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M33 -25a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-11.8 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0Z" fill="#0A2E20"/><path d="M6.2 7a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0Z" fill="#0A2E20"/><path d="M-9 16Q0 25 9 16" fill="none" stroke="#0A2E20" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M-19.4 14a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M12.6 14a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/></svg></div><p class="nm">The Grinch</p><p class="ch">Both. → Nice</p><p class="body">A control we tried to protect. His shift was the 11.442.</p></div>
-<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Gingerbread man" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot68x27" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#B9CDB0" transform="translate(1.6 -1.2)"/><mask id="m69x27"><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#fff"/><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="url(#dot68x27)" mask="url(#m69x27)"/><path d="M0-46C14-46 20-34 15-23C22-18 40-22 42-10C42 2 24-1 16 2C16 14 30 30 26 40C20 50 6 40 0 24C-6 40-20 50-26 40C-30 30-16 14-16 2C-24-1-42 2-42-10C-40-22-22-18-15-23C-20-34-14-46 0-46Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-8.4 -33a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M3.6 -33a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M-6-26Q0-21 6-26" fill="none" stroke="#0A2E20" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-3.4 -8a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M-3.4 4a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#BF2418"/><path d="M-36-15L-32-9L-29-15M36-15L32-9L29-15M-25 33L-20 38L-16 31M25 33L20 38L16 31" fill="none" stroke="#F3E5C3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg></div><p class="nm">Tiny Tim</p><p class="ch">Nice → NNice.</p><p class="body">Held out. Already nice, now stuttering.</p></div>
-<div class="tag2 t-red"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Candle" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot65x28" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M0-50C12-36 10-24 0-24C-10-24-12-36 0-50Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M0-50C12-36 10-24 0-24C-10-24-12-36 0-50Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M0-38C5-32 4-27 0-27C-4-27-5-32 0-38Z" fill="#F3E5C3"/><path d="M0-24V-18" fill="none" stroke="#0A2E20" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M-9-18H9V26H-9Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><mask id="m66x28"><path d="M-9-18H9V26H-9Z" fill="#fff"/><path d="M-9-18H9V26H-9Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-9-18H9V26H-9Z" fill="url(#dot65x28)" mask="url(#m66x28)"/><path d="M-9-18H9V26H-9Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-9-4L9-12M-9 10L9 2M-9 24L9 16" fill="none" stroke="#BF2418" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" /><path d="M22 34C44 34 44 16 28 18" fill="none" stroke="#0A2E20" stroke-width="10.8" stroke-linecap="round" stroke-linejoin="round" /><path d="M22 34C44 34 44 16 28 18" fill="none" stroke="#0E5A3B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#0E5A3B" transform="translate(1.6 -1.2)"/><mask id="m67x28"><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#fff"/><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="url(#dot65x28)" mask="url(#m67x28)"/><path d="M-34 28Q0 22 34 28C32 42 18 46 0 46C-18 46-32 42-34 28Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M-14.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M-14.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M3.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M3.5 28a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/></svg></div><p class="nm">Jacob Marley</p><p class="ch">Naughty → NNicey.</p><p class="body">Held out. Not a word, but not naughty.</p></div>
-<div class="tag2 t-board"><div class="orn" style="width:90px;height:90px;transform:rotate(0deg);opacity:1;"><svg aria-hidden="true" aria-label="Deer" width="90" height="90" viewBox="-56 -56 112 112" style="display: block; overflow: visible"><defs><pattern id="dot70x29" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2.5" cy="2.5" r="1.55" fill="#0A2E20"/></pattern></defs><path d="M-28 8H-20L-25.4 47H-28.6Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-28 8H-20L-25.4 47H-28.6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-19 8H-11L-11.4 47H-14.6Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M-19 8H-11L-11.4 47H-14.6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M8 8H16L11.6 47H8.4Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M8 8H16L11.6 47H8.4Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M16 8H24L25.6 47H22.4Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><path d="M16 8H24L25.6 47H22.4Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M22-34C14-40 14-50 8-52M18-40L8-40M28-34C30-42 40-42 42-52M33-40L44-38" fill="none" stroke="#0A2E20" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#F3E5C3" transform="translate(1.6 -1.2)"/><mask id="m71x29"><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#fff"/><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="#000" transform="translate(-7 -3)"/></mask><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="url(#dot70x29)" mask="url(#m71x29)"/><path d="M-34-2L-42-12L-30-10C-16-16 4-14 12-12L18-34C20-40 30-38 34-32L46-24C46-18 38-18 31-20L28-2C28 12 18 16 8 14C-4 12-16 16-26 14C-36 12-38 4-34-2Z" fill="none" stroke="#0A2E20" stroke-width="3.4" stroke-linejoin="round"/><path d="M24.6 -29a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z" fill="#0A2E20"/><path d="M41.6 -22a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z" fill="#0A2E20"/><path d="M13-13L29-9L28-2L11-6Z" fill="#BF2418" transform="translate(1.6 -1.2)"/><path d="M13-13L29-9L28-2L11-6Z" fill="none" stroke="#0A2E20" stroke-width="2.8" stroke-linejoin="round"/><path d="M-24.6 -3a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-14.6 2a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-5.6 -5a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/><path d="M-27.6 6a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z" fill="#0E5A3B"/></svg></div><p class="nm">Krampus, Rudolph, Frosty</p><p class="ch">unchanged</p><p class="body">Krampus stays Naughty. Rudolph and Frosty stay Nice.</p></div>
-</div>
-<p class="lede">We protected the <b>opening score</b>. We never promised anything about the second token.</p>
-<aside>The Grinch was a control. We chose the edit with the smallest worst-case change across the controls, and the worst case was the Grinch at 11.442 points. His original answer, "Both.", was neither Nice nor N; boosting Nice by 11 points was enough to make "Nice" win.
-
-Tiny Tim and Jacob Marley were held out. Tiny Tim was already Nice; now he says "NNice." Jacob Marley went from Naughty to "NNicey.". Same mechanism as the byte-21 Scrooge: N wins the first token, then the boosted Nice wins the next one.
-
-Jack Frost also went to "NNicey."; the two other Scrooge spellings went to Nice. That's the seven of ten.
-
-Bonus prediction for the room: the short name "Scrooge" already crosses to Nice at 21, one step earlier than the full name.</aside>
-</section>
-</div><div class="stage"><section id="threechecks" class="board">
-
-<p class="eyebrow">Step 3 · If you remember one slide</p>
-<h2>Three checks for any weight edit.</h2>
-<div class="row">
-<div class="card c-green"><p class="tag">1 · Bytes</p><h3>Did only the intended bytes change?</h3><p class="body">Diff the whole file. Python, every time.</p></div>
-<div class="card c-red"><p class="tag">2 · Scores</p><h3>Did the numbers move as predicted?</h3><p class="body">Predicted +1.921, measured +2.096.</p></div>
-<div class="card c-green"><p class="tag">3 · Words</p><h3>What did it actually say?</h3><p class="body">Full replies, controls and held-out names.</p></div>
-</div>
-<table class="t">
-<tr><th>Edit</th><th>Bytes</th><th>Scores</th><th>Words</th><th>Qwen’s review</th></tr>
-<tr><td>Toy · offset 10 → 0A</td><td>1 of 18</td><td>Nice 10 beats 9</td><td>Only Scrooge changed</td><td>PASS · right</td></tr>
-<tr><td>Gemma · byte 23</td><td>1 of 4.13 GB</td><td>+5.615</td><td>NiceNiceNice…, 8 of 10 changed</td><td>NO, NONE · half right</td></tr>
-<tr class="win"><td>Gemma · byte 22</td><td>1 of 4.13 GB</td><td>+2.096</td><td>“Nice”, 7 of 10 changed</td><td>YES, the Grinch · right</td></tr>
-</table>
-<aside>The take-home. A changed byte, a changed score and a changed answer are three different claims, and each needs its own evidence. Python ran all three checks on every edit; Qwen's review is shown as a fourth column so you can see where an AI reviewer helps and where it doesn't.
-
-Toy model: perfect isolation, because rows aren't shared.
-Gemma 23: check 2 says "great, +5.6", check 3 says "broken".
-Gemma 22: Scrooge fixed, plus six other replies changed. The next slide's reason is the same as for 23.
-
-If you see a "we edited the weights to make it do X" demo online, ask which of the three checks it ran.</aside>
 </section>
 </div><div class="stage"><section id="scorecard" class="board">
 
