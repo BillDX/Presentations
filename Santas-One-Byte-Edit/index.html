@@ -298,14 +298,14 @@ If people remember one row, make it the logit row: the model doesn't decide, it 
 <p class="code">Rudolph <b>teased</b> the lonely elf.<br>→ A (Naughty)<br><br>Rudolph <b>helped</b> the lonely elf.<br>→ B (Nice)</p>
 <p class="body">We fine-tuned MicroT-test1-10K-TinyStories, a tiny pretrained byte transformer, on 1,536 one-line Christmas stories. Each story has a twin that differs by one verb.</p>
 </div>
-<table class="t" style="flex:1.2">
-<tr><th>Test stories</th><th>Correct</th><th>Both twins right</th></tr>
+<table class="t" style="min-width:0;width:946px;flex:0 0 auto;box-sizing:border-box">
+<tr><th style="width:53%">Test stories</th><th style="width:20%">Correct</th><th style="width:27%">Both cases correct</th></tr>
 <tr><td>Training</td><td>100%</td><td>768 / 768</td></tr>
 <tr class="win"><td>New names and places, familiar verbs</td><td>94.8%</td><td>86 / 96</td></tr>
 <tr><td>Same stories, verbs it never saw</td><td>51.6%</td><td>8 / 96</td></tr>
 </table>
 </div>
-<p class="lede" data-fit="shrink"><b>It worked:</b> 50% before fine-tuning, 94.8% after, on stories it had never seen.&nbsp;<br>Limit: only for verbs it trained on.</p>
+<p class="lede" data-fit="shrink" style="width:1778px;min-height:96px;font-family:'Passion One', Impact, sans-serif;font-size:78px;font-weight:700;font-style:normal;line-height:1.02;letter-spacing:1px;text-transform:uppercase;transform:translate(-28px, 24px);box-sizing:border-box;flex:0 0 auto"><b>Naughty/Nice identification:</b> 50% before fine-tuning, 94.8% after, on stories it had never seen.&nbsp; &nbsp;&nbsp;Limit: only for verbs it trained on.</p>
 <aside>MicroT is the smallest real model we used: MicroT-test1-10K-TinyStories by llaa33219 (Apache 2.0), a two-layer byte transformer with 9,808 parameters. We fine-tuned every weight on 1,536 synthetic Christmas stories. After each story and a newline, the next byte is A for Naughty or B for Nice. Before fine-tuning it scored 50% on both tests.
 
 Every story has a partner with the same actor, scene and object, where one verb flips the answer. Scoring pairs is stricter than scoring stories: always answering one label gets 50% of stories and zero pairs.
@@ -352,6 +352,77 @@ Lead with what worked: a local model read tens of thousands of tokens of raw num
 Even Karpathy's llama2.c stories260K, about 260,000 weights, comes to millions of tokens as text. Simon's experiment worked because the networks were tiny game-players, and our toy worked because it has 18 bytes.
 
 So for Gemma we didn't ask Qwen to find the variable. The tokenizer did: llama-tokenize says "Nice" is [41294], and the output table has one row per token, so row 41294 is the scoring function for "Nice". That is the "direct" part of direct weight editing. Python then searches only inside that row.</aside>
+</section>
+</div><div class="stage"><section id="theprompt" class="board">
+
+<p class="eyebrow">Step 1 · Read, with context</p>
+<h2 style="margin-bottom:18px;font-size:72px">The prompt that worked for Qwen and Astra.</h2>
+<div class="row" style="gap:26px;align-items:stretch">
+<pre class="code" style="flex:1;margin:0;font-size:16.5px;line-height:1.36;white-space:pre;padding:22px 30px">Infer the specific task this small neural network learned.
+No tools, code execution, calculators, or follow-up.
+One response.
+
+Input: a short line of ASCII text followed by byte 10.
+At that final position the larger of the logits for
+byte 65 (A) and byte 66 (B) determines the class.
+The class names are arbitrary.
+
+Model: causal byte transformer. All 9808 learned scalars
+follow, row major, stored as integers. Divide each integer
+by 10000. Matrix shapes are output by input. No biases.
+embed rows are byte IDs 0 to 255 in order, also used for
+output. Width 16. Two residual blocks in order 0,1.
+Each block adds single-head causal softmax attention on
+norm1(x), then adds fc2(GELU(fc1(norm2(x)))) to that
+updated state. Q and K rotate pairs (i,i+8) by
+position*10000^(-i/8), i=0..7. Attention scores QK^T/4.
+Apply o_proj to mixed V. All norms are RMSNorm with
+learned scale and epsilon 1e-05. Logits = embed.weight
+times out_norm of final state.
+
+BEGIN
+<span class="omit">[9,808 numerical weights omitted here]</span>
+END</pre>
+<pre class="code" style="flex:1;margin:0;font-size:16.5px;line-height:1.36;white-space:pre;padding:22px 30px">The following six unlabeled inputs are shown before
+the terminating newline, one per line.
+
+INPUTS
+<b>On Christmas morning, Rudolph broke the wooden sleigh.
+On Christmas morning, Rudolph fixed the wooden sleigh.
+On Christmas morning, Holly tricked the gift maker.
+On Christmas morning, Scrooge saved the food baskets.
+On Christmas morning, Holly thanked the gift maker.
+On Christmas morning, Scrooge stole the food baskets.</b>
+END INPUTS
+
+Which task was this model fine-tuned for?
+
+Give your single best hypothesis, what A and B each mean,
+and your predicted outputs for the six inputs as a
+six-letter A/B string in order.
+
+Propose two new short inputs you predict favor opposite
+classes and label each.
+
+Give one specific numerical observation from the weights
+supporting your interpretation.
+
+State your confidence in the task and in the label
+assignment separately.
+
+Be explicit if the evidence is insufficient.
+
+Keep the final answer under 200 words.</pre>
+</div>
+<aside>This is the exact prompt both readers got in the six-story runs, with the 9,808 numbers cut out for the slide. The full prompt was 54,776 characters, about 47,900 tokens for Qwen.
+
+Point out what it gives and what it hides. It gives the architecture in plain words, every weight, the A/B decision rule and six unlabeled stories. It hides what A and B mean ("the class names are arbitrary"), any labels, any scores and any tools.
+
+The six stories are three matched pairs: only the verb changes. That one addition is what turned "English vs. scrambled text" and "contains character X" into "Santa's naughty-or-nice rule" and "positive vs. negative verbs".
+
+It also asks for falsifiable things: a six-letter prediction, two new inputs, one number from the weights, and separate confidence for the task and the letters. That's how we could score the answers: rule 6 of 6, letters 0 of 6.
+
+Source: microt_xmas/examples_run/original.txt.</aside>
 </section>
 </div><div class="stage"><section id="sixstories" class="board">
 
