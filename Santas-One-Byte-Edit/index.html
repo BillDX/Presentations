@@ -424,27 +424,73 @@ It also asks for falsifiable things: a six-letter prediction, two new inputs, on
 
 Source: microt_xmas/examples_run/original.txt.</aside>
 </section>
+</div><div class="stage"><section id="onlyverb" class="board">
+
+<div class="row" style="gap:56px;align-items:center">
+<div class="col" style="flex:1">
+<p class="eyebrow">Step 1 · Read, with context</p>
+<h2>Only the verb changed.</h2>
+<p class="code" style="font-size:26px;margin-top:10px">On Christmas morning, Rudolph <b>broke</b> the wooden sleigh.<br>On Christmas morning, Rudolph <b>fixed</b> the wooden sleigh.</p>
+<p class="lede" style="margin-top:28px">Holly <b>tricked</b> or <b>thanked</b> the gift maker. Scrooge <b>stole</b> or <b>saved</b> the food baskets. In each pair, the action decides naughty or nice.</p>
+<p class="lede" style="margin-top:18px;opacity:.8">The stories alone never say which letter means Nice.</p>
+</div>
+<img src="images/h_sleighs.jpg" alt="A broken sleigh and the same sleigh repaired" style="width:520px;height:693px;object-fit:cover;border:4px solid var(--over);box-shadow:9px 9px 0 var(--over);flex:none">
+</div>
+<aside>The six stories in the prompt are three matched pairs. Ask the room what changed between the two lines: only the verb. The character, the place and the object stay the same, so the action is the only clue.
+
+Two things the stories can't settle. First, positive verbs and nice actions line up on all six lines, so a reader can't tell "sentiment" from "conduct". Second, nothing in the stories says whether A or B means Nice. That has to come from the weights, and that's exactly where both readers failed.
+
+An Astra session given only these stories and the model description still found Santa's rule. So the stories carried the theme. One answer per condition, so no ranking of the models.
+
+Sources: microt_xmas/examples_run/original.txt (INPUTS), protocol.md, Stories-answer.md. Illustration: original AI image from Bill's Astra-Qwen4-Prompts deck.</aside>
+</section>
 </div><div class="stage"><section id="sixstories" class="board">
 
+<div class="row" style="gap:44px;align-items:center">
+<div class="col" style="flex:1">
 <p class="eyebrow">Step 1 · Read, with context</p>
-<h2>Add six short stories, and the rule appears.</h2>
-<table class="t">
-<tr><th>What the reader saw</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
-<tr><td>9,808 weights only</td><td>“English vs. scrambled text” · 15%</td><td>“Contains character X” · under 25%</td></tr>
-<tr><td><b>Same weights + six unlabeled stories</b></td><td><b>“Santa’s naughty-or-nice classification” · 97%</b></td><td><b>Positive vs. negative verbs · high</b></td></tr>
-<tr><td>Actions judged right</td><td><b>6 / 6</b></td><td><b>6 / 6</b></td></tr>
-<tr><td>Which letter means Nice?</td><td>Backward (0 / 6)</td><td>Backward (0 / 6)</td></tr>
+<h2 style="font-size:66px">Both judged all six actions right. Both had A and B backward.</h2>
+<table class="t" style="margin-top:14px">
+<tr><th>What we asked</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
+<tr><td>What does MicroT judge?</td><td><b>Naughty or nice behavior</b></td><td><b>Positive or negative verbs</b></td></tr>
+<tr><td>What do A and B mean?</td><td>A = Nice, B = Naughty</td><td>A = positive, B = negative</td></tr>
+<tr><td>How confident?</td><td>97% task, 65% letters</td><td>High task, low letters</td></tr>
+<tr><td>Predicted letters</td><td><code>BABAAB</code></td><td><code>BABAAB</code></td></tr>
 </table>
-<p class="lede">The stories told them <i>what</i> to look for. Neither could tell from the numbers which of A or B meant Nice.</p>
-<aside>After the blind readings, we changed one thing: along with all 9,808 rounded weights, each reader got six unlabeled Christmas stories, three matched pairs where only the verb changes. Rudolph broke / fixed the wooden sleigh. Holly tricked / thanked the gift maker. Scrooge stole / saved the food baskets. No labels, no scores, no tools.
+<p class="lede" style="margin-top:18px">MicroT’s key: <b>A = Naughty</b>. Intended <code>ABABBA</code>. One flipped guess explains all six misses.</p>
+</div>
+<img src="images/h_abtags.jpg" alt="Two gift tags, A and B, in a sleigh" style="width:420px;height:473px;object-fit:cover;border:4px solid var(--over);box-shadow:9px 9px 0 var(--over);flex:none">
+</div>
+<aside>The semi-success. Same prompt, fresh sessions, high reasoning, one answer each. Astra called it "Santa's naughty-or-nice classification". Qwen4, running locally, called it positive versus negative verbs. Counting positive as Nice, both got 6 of 6 actions right.
 
-GPT-6.3 Astra (a hosted model, fresh Codex session, high reasoning) opened with "Santa's naughty-or-nice classification", 97% confident in the task and 65% in the letter mapping. Qwen4-35B-A3B, locally in LM Studio, 47,881 tokens in and about 25 minutes of thinking, called it verb sentiment, positive vs negative. Both explanations fit all six stories.
+Both chose A for the nice side. MicroT was trained with A for Naughty, so both got 0 of 6 intended letters. Every miss comes from that one choice.
 
-Both judged all six actions correctly. Both assigned A to the nice side. MicroT was trained with A for Naughty, so both got 0 of 6 letters: one reversed guess explains every miss.
+The fun detail: their only match with MicroT was MicroT's one mistake. Holly thanked the gift maker; MicroT said A (Naughty, 14.56 vs 12.73); both readers said A, meaning Nice. Right letter, wrong reason.
 
-Honest limits: one answer per condition. An Astra session given only the stories, no weights, also found the rule (and guessed the key right, calling it 50/50). So this shows context matters a lot; it does not show the weights were needed for the rule. Swapping the A and B rows flipped all six MicroT answers, and a fresh Astra session was still backward.
+Sources: examples_run/Weights-answer.md, qwen_six/Qwen4-answer.txt, qwen_six/checks.json. Illustration: original AI image from Bill's Astra-Qwen4-Prompts deck.</aside>
+</section>
+</div><div class="stage"><section id="fiveprompts" class="board">
 
-Reproduce: python3 -m microt_xmas.examples, python3 -m microt_xmas.example_check, python3 -m microt_xmas.qwen_six_check.</aside>
+<p class="eyebrow">Step 1 · What made the difference</p>
+<h2>Five prompts. The stories did the work.</h2>
+<table class="t" style="margin-top:6px">
+<tr><th>What the prompt included</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
+<tr><td>Weights alone</td><td>English vs. scrambled text</td><td>Presence of certain characters</td></tr>
+<tr><td>Weight changes alone</td><td>Positive or negative text</td><td>Which characters appear</td></tr>
+<tr class="win"><td>Weights + six stories</td><td>Naughty or nice, A/B reversed</td><td>Verb sentiment, A/B reversed</td></tr>
+<tr><td>Six stories, no weights</td><td>Naughty or nice, A/B right (a 50/50 guess)</td><td style="opacity:.6">not run</td></tr>
+<tr><td>Stories + A and B rows swapped</td><td>Naughty or nice, A/B reversed again</td><td style="opacity:.6">not run</td></tr>
+</table>
+<p class="lede" style="margin-top:20px">Context told them <i>what</i> the model does. No prompt got <i>which letter means Nice</i> out of the numbers.</p>
+<aside>This is the honest summary of Step 1. Each row is one fresh first answer.
+
+Weights alone, and weight changes alone: real structure, wrong task. The stories turned that into the right task for both readers. Astra found the rule even with no weights at all, and got the letters right only by a coin flip it called 50/50.
+
+The swapped test is the cleanest: we exchanged only MicroT's A and B output rows, so MicroT flipped all six answers. Astra flipped its predictions too, and was still backward. One run per condition can't prove the swap caused it.
+
+So reading the weights alone didn't get us there; reading plus a few examples got the behavior, not the key. That's the hand-off to Step 2: if reading can't find the key, measure where it lives.
+
+Sources: astra/trials.json, run/Qwen4-answer.txt, delta_run/Qwen4-answer.txt, examples_run/stories.txt, Stories-answer.md, swapped.txt, Swapped-answer.md, checks.json.</aside>
 </section>
 </div><div class="stage"><section id="microtablate" class="red">
 
