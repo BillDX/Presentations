@@ -745,7 +745,7 @@ If you see a "we edited the weights to make it do X" demo online, ask which of t
 <table class="t" style="transform:translate(-1px, 0)">
 <tr><th>Approach</th><th>What Qwen sees</th><th>Who finds the target</th><th>Result</th></tr>
 <tr><td><b>The paper, via Simon Willison</b><br>tiny game networks</td><td>Every raw weight, as text. No tools.</td><td>The model, by reading</td><td>Named 3 of 4 games. Reads, doesn’t edit.</td></tr>
-<tr><td><b>Ours: MicroT</b><br>9,808 weights</td><td>Every raw weight, as text. No tools.</td><td>Qwen, by reading</td><td>Found real structure. Missed the rule.</td></tr>
+<tr><td><b>Ours: MicroT</b><br>9,808 weights</td><td>Every raw weight, as text. No tools.</td><td>Qwen, by reading</td><td>Blind: real structure, missed the rule. With six stories: rule found, key backward.</td></tr>
 <tr><td><b>Ours: the toy</b><br>18 bytes</td><td>Every weight, in the prompt</td><td>Qwen. It wrote <span class="mono">PATCH 3 1 10</span></td><td>Worked. Only Scrooge changed.</td></tr>
 <tr class="win"><td><b>Ours: Gemma 3 4B</b><br>4.13 GB</td><td><b>Not the weights.</b> A menu of 5 one-byte edits.</td><td>The tokenizer names the row. Python narrows 9,920 edits to 5. Qwen picks and reviews.</td><td>Worked on the second pick (byte 22).</td></tr>
 <tr><td><b>Ours: SmolLM2-135M</b><br>145 MB</td><td><b>Not the weights.</b> The same kind of menu.</td><td>Same pipeline as Gemma</td><td>Failed. No single byte moved Scrooge alone.</td></tr>
@@ -841,6 +841,48 @@ Reading 2 gave only the signed changes from fine-tuning. Same guess, 20 to 25% c
 We also checked its guess directly. "At the North Pole, Rudolph tricked Scrooge" and "Scrooge tricked Rudolph" have exactly the same characters, yet MicroT gave different answers in 4 of 72 such pairs. So no rule based only on which characters appear can explain it.
 
 Lead with what worked: a local model read tens of thousands of tokens of raw numbers and made correct structural observations, including the shared rows and the unique A and B updates. Then the limit: structure isn't meaning. One sample per condition, so this doesn't prove Qwen can never do it.</aside>
+</section>
+</div><div class="stage"><section id="sixstories" class="board">
+
+<p class="eyebrow">Better context, better reading</p>
+<h2>Add six short stories, and the rule appears.</h2>
+<table class="t">
+<tr><th>What the reader saw</th><th>GPT-6.3 Astra</th><th>Qwen4 (local)</th></tr>
+<tr><td>9,808 weights only</td><td>“English vs. scrambled text” · 15%</td><td>“Contains character X” · under 25%</td></tr>
+<tr><td><b>Same weights + six unlabeled stories</b></td><td><b>“Santa’s naughty-or-nice classification” · 97%</b></td><td><b>Positive vs. negative verbs · high</b></td></tr>
+<tr><td>Actions judged right</td><td><b>6 / 6</b></td><td><b>6 / 6</b></td></tr>
+<tr><td>Which letter means Nice?</td><td>Backward (0 / 6)</td><td>Backward (0 / 6)</td></tr>
+</table>
+<p class="lede">The stories told them <i>what</i> to look for. Neither could tell from the numbers which of A or B meant Nice.</p>
+<aside>After the blind readings, we changed one thing: along with all 9,808 rounded weights, each reader got six unlabeled Christmas stories, three matched pairs where only the verb changes. Rudolph broke / fixed the wooden sleigh. Holly tricked / thanked the gift maker. Scrooge stole / saved the food baskets. No labels, no scores, no tools.
+
+GPT-6.3 Astra (a hosted model, fresh Codex session, high reasoning) opened with "Santa's naughty-or-nice classification", 97% confident in the task and 65% in the letter mapping. Qwen4-35B-A3B, locally in LM Studio, 47,881 tokens in and about 25 minutes of thinking, called it verb sentiment, positive vs negative. Both explanations fit all six stories.
+
+Both judged all six actions correctly. Both assigned A to the nice side. MicroT was trained with A for Naughty, so both got 0 of 6 letters: one reversed guess explains every miss.
+
+Honest limits: one answer per condition. An Astra session given only the stories, no weights, also found the rule (and guessed the key right, calling it 50/50). So this shows context matters a lot; it does not show the weights were needed for the rule. Swapping the A and B rows flipped all six MicroT answers, and a fresh Astra session was still backward.
+
+Reproduce: python3 -m microt_xmas.examples, python3 -m microt_xmas.example_check, python3 -m microt_xmas.qwen_six_check.</aside>
+</section>
+</div><div class="stage"><section id="qwensix" class="green">
+
+<p class="eyebrow">Qwen4, with the six stories</p>
+<h2>Qwen pointed at one number. Fixing it fixed the mistake.</h2>
+<div class="row" style="gap:22px;align-items:stretch">
+<div class="tag2 t-board" style="flex:1.2"><p class="nm">0.9393 vs 0.2668</p><p class="body">Qwen read the 13th value of the output rows for A and B, correctly, and flagged the gap. On “Holly thanked the gift maker” that gap gave A (Naughty) a 4.47-point push.</p></div>
+<div class="tag2 t-board" style="flex:1.2"><p class="nm" style="font-size:96px">191 / 192</p><p class="body">We set both values to their average on a copy. Holly moves to Nice. Familiar-verb stories go from <b>182 to 191</b> correct. Training stories stay 1,536 / 1,536.</p></div>
+<div class="tag2 t-board" style="flex:1"><p class="nm">99 → 83</p><p class="body">The limit: stories with verbs MicroT never saw got worse. A fix for what it knows, not new understanding.</p></div>
+</div>
+<p class="lede">A local model read raw weights and found a value worth editing. Python made the edit and checked it.</p>
+<aside>This is the most direct link back to the main story: a local model reading raw weights and pointing at something to change.
+
+In its six-story reading, Qwen4 quoted the 13th coordinate of the tied embedding rows for A and B: 0.9393 and 0.2668, a gap of 0.6725. Correct. The gap alone can't tell you which letter means Nice (it was already about 0.64 before fine-tuning), and Qwen didn't propose the edit itself.
+
+Our follow-up, done in Python on a copy: set both values to their mean. MicroT's one mistake on the six stories, Holly thanking the gift maker, had A at 14.56 and B at 12.73. After the edit it's 12.33 vs 14.96, so Nice. Held-out familiar verbs: 182 to 191 of 192 (10 fixed, 1 lost). Training: unchanged at 1,536 of 1,536. Unseen verbs: 99 to 83 of 192 (16 lost). The same happens if we change only the output side and leave input embeddings alone.
+
+Its own two new stories: it predicted they'd get different letters, right, but both backward, the same reversed key.
+
+Reproduce: python3 -m microt_xmas.qwen_six_check. Interactive comparison: microt_xmas/Readers.html.</aside>
 </section>
 </div><div class="stage"><section id="smol" class="board">
 
